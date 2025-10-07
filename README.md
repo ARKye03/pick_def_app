@@ -101,4 +101,5 @@ Contributions are welcome! Please feel free to submit issues or pull requests.
 
 ---
 
-**Note**: This application is designed for Linux systems following FreeDesktop standards. It requires a desktop environment that supports `.desktop` files and MIME type associations.
+> [!Note]
+> This application is designed for Linux systems following FreeDesktop standards. It requires a desktop environment that supports `.desktop` files and MIME type associations.
