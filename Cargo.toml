@@ -2,12 +2,11 @@
 name = "pick_def_app"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
 
 [dependencies]
-adw = { version = "0.8.0", package = "libadwaita", features = ["v1_7"] }
 freedesktop-desktop-entry = "0.7.14"
 fuzzy-matcher = "0.3.7"
-gtk = { version = "0.10.1", package = "gtk4", features = [
-    "v4_18",
-    "blueprint",
-] }
+gpui-kit-assets = "0.10"
+gpui-linux-look-and-feel = { git = "https://github.com/ARKye03/gpui-linux-look-and-feel", branch = "trunk" }
+gpui-platform = { package = "gpui-pre-platform", version = "=0.3.12" }
