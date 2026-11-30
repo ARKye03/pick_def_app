@@ -1,4 +1,6 @@
 mod desktop_entries;
+#[allow(dead_code)]
+mod model;
 mod mimetype_manager;
 mod window;
 
