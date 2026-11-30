@@ -54,11 +54,10 @@ impl ObjectImpl for Window {
         self.parent_constructed();
 
         // Initialize managers
-        let mut desktop_manager = DesktopEntryManager::new();
-        if let Err(e) = desktop_manager.load_entries() {
-            eprintln!("Failed to load desktop entries: {}", e);
-        }
-        self.desktop_manager.replace(desktop_manager);
+        let dirs: Vec<_> = freedesktop_desktop_entry::default_paths().collect();
+        let locales = freedesktop_desktop_entry::get_languages_from_env();
+        self.desktop_manager
+            .replace(DesktopEntryManager::load(&dirs, &locales));
 
         match MimetypeManager::new() {
             Ok(mimetype_manager) => {
@@ -98,7 +97,7 @@ impl adw::subclass::application_window::AdwApplicationWindowImpl for Window {}
 impl Window {
     pub fn populate_filter_buttons(&self) {
         let desktop_manager = self.desktop_manager.borrow();
-        let main_types = desktop_manager.get_main_mimetype_categories();
+        let main_types = desktop_manager.main_types();
 
         // Clear existing children
         while let Some(child) = self.filter_wrap_box.first_child() {
@@ -119,7 +118,7 @@ impl Window {
 
     pub fn populate_apps_list(&self) {
         let desktop_manager = self.desktop_manager.borrow();
-        let entries = desktop_manager.get_entries();
+        let entries = desktop_manager.apps();
 
         // Clear existing children
         while let Some(child) = self.apps_list_box.first_child() {
@@ -142,7 +141,7 @@ impl Window {
 
     pub fn populate_app_mimetypes(&self, app_name: &str) {
         let desktop_manager = self.desktop_manager.borrow();
-        let entries = desktop_manager.get_entries();
+        let entries = desktop_manager.apps();
 
         // Clear existing children
         while let Some(child) = self.app_mime_types_list_box.first_child() {
@@ -296,7 +295,7 @@ impl Window {
         // Get the desktop file name and mimetypes - clone them to avoid borrow issues
         let (desktop_file_name, app_mimetypes) = {
             let desktop_manager = self.desktop_manager.borrow();
-            let entries = desktop_manager.get_entries();
+            let entries = desktop_manager.apps();
 
             let app_entry = match entries.iter().find(|entry| entry.name == selected_app_name) {
                 Some(entry) => entry,
@@ -306,16 +305,7 @@ impl Window {
                 }
             };
 
-            // Get the desktop file name (e.g., "firefox.desktop")
-            let desktop_file_name = match app_entry.path.file_name() {
-                Some(name) => name.to_string_lossy().to_string(),
-                None => {
-                    eprintln!("Could not get desktop file name from path");
-                    return;
-                }
-            };
-
-            (desktop_file_name, app_entry.mimetypes.clone())
+            (app_entry.id.clone(), app_entry.mimetypes.clone())
         }; // desktop_manager borrow ends here
 
         // Get all selected mimetypes from the list box

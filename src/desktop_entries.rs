@@ -1,166 +1,164 @@
-use freedesktop_desktop_entry::*;
-use std::collections::HashMap;
+use freedesktop_desktop_entry::{DesktopEntry, Iter};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone)]
 pub struct AppEntry {
+    pub id: String,
     pub name: String,
-    pub icon: Option<String>,
-    pub exec: String,
     pub mimetypes: Vec<String>,
-    pub categories: Vec<String>,
-    pub path: PathBuf,
 }
 
+#[derive(Default)]
 pub struct DesktopEntryManager {
     entries: HashMap<String, AppEntry>,
 }
 
 impl DesktopEntryManager {
-    pub fn new() -> Self {
-        Self {
-            entries: HashMap::new(),
-        }
-    }
-
-    pub fn load_entries(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let locales = get_languages_from_env();
-
-        let entries = Iter::new(default_paths())
-            .entries(Some(&locales))
-            .collect::<Vec<_>>();
-
-        // Use HashMap to automatically handle duplicates - last entry wins
-        for entry in entries {
-            if let Some(app_entry) = self.parse_entry(entry) {
-                // Use the desktop file name (without .desktop extension) as key
-                let key = app_entry
-                    .path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(&app_entry.name)
-                    .to_string();
-
-                // Temporarily, skip apps with no associated mimetypes, maybe in a future customise which app can open what?
-                if app_entry.mimetypes.is_empty() {
+    /// `dirs` are `applications` dirs, highest priority first.
+    pub fn load(dirs: &[PathBuf], locales: &[String]) -> Self {
+        let mut entries = HashMap::new();
+        let mut seen = HashSet::new();
+        // One dir at a time: Iter's order across several paths is not a precedence guarantee.
+        for dir in dirs {
+            for entry in Iter::new(std::iter::once(dir.clone())).entries(Some(locales)) {
+                let Some(id) = entry.path.file_name().map(|n| n.to_string_lossy().into_owned())
+                else {
                     continue;
-                } else {
-                    self.entries.insert(key, app_entry);
+                };
+                // A Hidden entry still shadows lower-priority ones: that is how users delete apps.
+                if !seen.insert(id.clone()) || entry.desktop_entry("Hidden") == Some("true") {
+                    continue;
                 }
+                let Some(name) = entry.name(locales).map(|n| n.into_owned()) else {
+                    continue;
+                };
+                let mimetypes = mimetypes_of(&entry);
+                entries.insert(id.clone(), AppEntry { id, name, mimetypes });
             }
         }
-
-        Ok(())
+        Self { entries }
     }
 
-    pub fn get_entries(&self) -> Vec<&AppEntry> {
-        self.entries.values().collect()
-    }
-
-    pub fn get_entries_for_mimetype(&self, mimetype: &str) -> Vec<&AppEntry> {
-        self.entries
+    pub fn apps(&self) -> Vec<&AppEntry> {
+        let mut apps: Vec<_> = self
+            .entries
             .values()
-            .filter(|entry| entry.mimetypes.contains(&mimetype.to_string()))
-            .collect()
+            .filter(|e| !e.mimetypes.is_empty())
+            .collect();
+        apps.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        apps
     }
 
-    pub fn search_entries(&self, query: &str) -> Vec<&AppEntry> {
-        let query = query.to_lowercase();
-        self.entries
-            .values()
-            .filter(|entry| {
-                entry.name.to_lowercase().contains(&query)
-                    || entry
-                        .categories
-                        .iter()
-                        .any(|cat| cat.to_lowercase().contains(&query))
-            })
-            .collect()
+    pub fn get(&self, id: &str) -> Option<&AppEntry> {
+        self.entries.get(id)
     }
 
-    pub fn get_all_categories(&self) -> Vec<String> {
-        use std::collections::HashSet;
-
-        let mut categories = HashSet::new();
-        for entry in self.entries.values() {
-            for category in &entry.categories {
-                if !category.is_empty() {
-                    categories.insert(category.clone());
-                }
-            }
-        }
-
-        let mut sorted_categories: Vec<String> = categories.into_iter().collect();
-        sorted_categories.sort();
-        sorted_categories
+    pub fn is_installed(&self, id: &str) -> bool {
+        self.entries.contains_key(id)
     }
 
-    pub fn get_all_mimetypes(&self) -> Vec<String> {
-        use std::collections::HashSet;
-
-        let mut mimetypes = HashSet::new();
-        for entry in self.entries.values() {
-            for mimetype in &entry.mimetypes {
-                if !mimetype.is_empty() {
-                    mimetypes.insert(mimetype.clone());
-                }
-            }
-        }
-
-        let mut sorted_mimetypes: Vec<String> = mimetypes.into_iter().collect();
-        sorted_mimetypes.sort();
-        sorted_mimetypes
-    }
-
-    pub fn get_main_mimetype_categories(&self) -> Vec<String> {
-        use std::collections::HashSet;
-
-        let mut main_types = HashSet::new();
-        for entry in self.entries.values() {
-            for mimetype in &entry.mimetypes {
-                if !mimetype.is_empty() {
-                    // Extract the main type (part before the slash)
-                    if let Some(main_type) = mimetype.split('/').next()
-                        && !main_type.is_empty()
-                    {
-                        main_types.insert(main_type.to_string());
-                    }
-                }
-            }
-        }
-
-        let mut sorted_main_types: Vec<String> = main_types.into_iter().collect();
-        sorted_main_types.sort();
-        sorted_main_types
-    }
-    fn parse_entry(&self, entry: DesktopEntry) -> Option<AppEntry> {
-        let empty_locales: &[String] = &[];
-        let name = entry.name(empty_locales)?.to_string();
-        let icon = entry.icon().map(|s| s.to_string());
-        let exec = entry.exec()?.to_string();
-
-        let mimetypes = entry
-            .mime_type()
-            .map(|mt| mt.iter().map(|s| s.to_string()).collect::<Vec<String>>())
-            .unwrap_or_default();
-
-        let categories = entry
-            .categories()
-            .map(|cat| cat.iter().map(|s| s.to_string()).collect::<Vec<String>>())
-            .unwrap_or_default();
-
-        Some(AppEntry {
-            name,
-            icon,
-            exec,
-            mimetypes,
-            categories,
-            path: entry.path.clone(),
-        })
+    pub fn main_types(&self) -> Vec<String> {
+        let mut types: Vec<String> = self
+            .apps()
+            .iter()
+            .flat_map(|a| &a.mimetypes)
+            .filter_map(|m| m.split('/').next())
+            .filter(|t| !t.is_empty())
+            .map(str::to_string)
+            .collect();
+        types.sort();
+        types.dedup();
+        types
     }
 }
-impl Default for DesktopEntryManager {
-    fn default() -> Self {
-        Self::new()
+
+fn mimetypes_of(entry: &DesktopEntry) -> Vec<String> {
+    entry
+        .mime_type()
+        .into_iter()
+        .flatten()
+        .filter(|m| !m.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+    fn temp_dir() -> PathBuf {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("pick_def_app-de-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_entry(dir: &PathBuf, file: &str, name: &str, extra: &str) {
+        fs::write(
+            dir.join(file),
+            format!("[Desktop Entry]\nType=Application\nName={name}\nExec=true\n{extra}\n"),
+        )
+        .unwrap();
+    }
+
+    fn load(dirs: &[&PathBuf]) -> DesktopEntryManager {
+        let dirs: Vec<PathBuf> = dirs.iter().map(|d| (*d).clone()).collect();
+        DesktopEntryManager::load(&dirs, &[])
+    }
+
+    #[test]
+    fn user_dir_overrides_system() {
+        let (a, b) = (temp_dir(), temp_dir());
+        write_entry(&a, "foo.desktop", "User", "MimeType=text/plain;");
+        write_entry(&b, "foo.desktop", "System", "MimeType=text/plain;");
+        let m = load(&[&a, &b]);
+        assert_eq!(m.get("foo.desktop").unwrap().name, "User");
+    }
+
+    #[test]
+    fn hidden_entry_is_skipped() {
+        let a = temp_dir();
+        write_entry(&a, "foo.desktop", "Foo", "Hidden=true\nMimeType=text/plain;");
+        let m = load(&[&a]);
+        assert!(m.get("foo.desktop").is_none());
+        assert!(!m.is_installed("foo.desktop"));
+    }
+
+    #[test]
+    fn hidden_user_entry_shadows_system() {
+        let (a, b) = (temp_dir(), temp_dir());
+        write_entry(&a, "foo.desktop", "User", "Hidden=true");
+        write_entry(&b, "foo.desktop", "System", "MimeType=text/plain;");
+        assert!(!load(&[&a, &b]).is_installed("foo.desktop"));
+    }
+
+    #[test]
+    fn no_mimetype_entry_installed_but_not_listed() {
+        let a = temp_dir();
+        write_entry(&a, "foo.desktop", "Foo", "");
+        let m = load(&[&a]);
+        assert!(m.is_installed("foo.desktop"));
+        assert!(m.apps().is_empty());
+    }
+
+    #[test]
+    fn same_name_different_ids_both_kept() {
+        let a = temp_dir();
+        write_entry(&a, "a.desktop", "Viewer", "MimeType=image/png;");
+        write_entry(&a, "b.desktop", "Viewer", "MimeType=image/png;");
+        assert_eq!(load(&[&a]).apps().len(), 2);
+    }
+
+    #[test]
+    fn main_types_sorted_unique() {
+        let a = temp_dir();
+        write_entry(&a, "a.desktop", "A", "MimeType=image/png;image/jpeg;text/plain;");
+        assert_eq!(load(&[&a]).main_types(), ["image", "text"]);
     }
 }
