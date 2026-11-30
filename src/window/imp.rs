@@ -1,6 +1,6 @@
 // Object holding the state
 use crate::desktop_entries::DesktopEntryManager;
-use crate::mimetype_manager::MimetypeManager;
+use crate::mimetype_manager::{MimeApps, XdgDirs};
 use fuzzy_matcher::{FuzzyMatcher, skim::SkimMatcherV2};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -25,7 +25,7 @@ pub struct Window {
     #[template_child]
     pub apply_button: TemplateChild<gtk::Button>,
     pub desktop_manager: RefCell<DesktopEntryManager>,
-    pub mimetype_manager: RefCell<Option<MimetypeManager>>,
+    pub mime_apps: RefCell<Option<MimeApps>>,
     pub selected_app_name: RefCell<Option<String>>,
 }
 
@@ -54,17 +54,21 @@ impl ObjectImpl for Window {
         self.parent_constructed();
 
         // Initialize managers
-        let dirs: Vec<_> = freedesktop_desktop_entry::default_paths().collect();
+        let xdg = XdgDirs::from_env();
+        let dirs = xdg
+            .as_ref()
+            .map(XdgDirs::application_dirs)
+            .unwrap_or_default();
         let locales = freedesktop_desktop_entry::get_languages_from_env();
         self.desktop_manager
             .replace(DesktopEntryManager::load(&dirs, &locales));
 
-        match MimetypeManager::new() {
-            Ok(mimetype_manager) => {
-                self.mimetype_manager.replace(Some(mimetype_manager));
+        match xdg {
+            Ok(xdg) => {
+                self.mime_apps.replace(Some(MimeApps::load(xdg)));
             }
             Err(e) => {
-                eprintln!("Failed to initialize mimetype manager: {}", e);
+                eprintln!("Failed to locate XDG directories: {}", e);
             }
         }
 
@@ -181,9 +185,11 @@ impl Window {
             self.active_app_mime_types_list_box.remove(&child);
         }
 
-        if let Some(mimetype_manager) = self.mimetype_manager.borrow().as_ref() {
+        let desktop_manager = self.desktop_manager.borrow();
+        if let Some(mime_apps) = self.mime_apps.borrow().as_ref() {
             for mimetype in mimetypes {
-                let default_app = mimetype_manager.get_default_app(mimetype);
+                let default_app =
+                    mime_apps.default_for(mimetype, |id| desktop_manager.is_installed(id));
 
                 // Create a box to hold mimetype and default app
                 let row_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
@@ -329,25 +335,20 @@ impl Window {
 
         // Apply the changes
         {
-            if let Some(mimetype_manager) = self.mimetype_manager.borrow_mut().as_mut() {
-                for mimetype in &selected_mimetypes {
-                    if let Err(e) = mimetype_manager.set_default_app(mimetype, &desktop_file_name) {
-                        eprintln!("Failed to set default app for {}: {}", mimetype, e);
-                    } else {
-                        println!("Set {} as default for {}", desktop_file_name, mimetype);
-                    }
+            if let Some(mime_apps) = self.mime_apps.borrow_mut().as_mut() {
+                match mime_apps.set_defaults(&selected_mimetypes, &desktop_file_name) {
+                    Ok(()) => println!(
+                        "Set {} as default for {} mimetypes",
+                        desktop_file_name,
+                        selected_mimetypes.len()
+                    ),
+                    Err(e) => eprintln!("Failed to set defaults: {}", e),
                 }
-
-                // Show a success message
-                println!(
-                    "Successfully applied changes for {} mimetypes",
-                    selected_mimetypes.len()
-                );
             } else {
                 eprintln!("Mimetype manager not initialized");
                 return;
             }
-        } // mimetype_manager borrow_mut ends here
+        } // mime_apps borrow_mut ends here
 
         // Refresh the active mimetypes display
         self.populate_active_mimetypes(&app_mimetypes);
