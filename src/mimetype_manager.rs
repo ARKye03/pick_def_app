@@ -234,6 +234,7 @@ impl MimeApps {
     /// Writes to the highest-priority user file already defining each key, else
     /// `$XDG_CONFIG_HOME/mimeapps.list`, so a desktop-specific file can't shadow the write.
     pub fn set_defaults(&mut self, mimes: &[String], id: &str) -> Result<(), SaveError> {
+        self.reload();
         let fallback = self.dirs.config_home.join("mimeapps.list");
         let targets = self.dirs.mimeapps_in(&self.dirs.config_home);
         let mut groups: Vec<(PathBuf, Vec<(&str, &str)>)> =
@@ -267,6 +268,13 @@ impl MimeApps {
 
 fn write_defaults(target: &Path, pairs: &[(&str, &str)]) -> io::Result<()> {
     // Resolve symlinks so the link itself survives the rename.
+    let is_link = fs::symlink_metadata(target).is_ok_and(|m| m.file_type().is_symlink());
+    if is_link && !target.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "symlink target does not exist",
+        ));
+    }
     let path = if target.exists() {
         fs::canonicalize(target)?
     } else {
@@ -545,6 +553,33 @@ mod tests {
             fs::read_to_string(&main).unwrap(),
             "[Default Applications]\ntext/plain=x.desktop\n"
         );
+    }
+
+    #[test]
+    fn set_defaults_rechecks_disk_for_target() {
+        let x = dirs(&temp_dir());
+        let desktop = x.config_home.join("hyprland-mimeapps.list");
+        let mut m = MimeApps::load(x);
+        fs::write(&desktop, "[Default Applications]\ntext/plain=old.desktop\n").unwrap();
+        m.set_defaults(&["text/plain".into()], "new.desktop").unwrap();
+        assert_eq!(
+            fs::read_to_string(&desktop).unwrap(),
+            "[Default Applications]\ntext/plain=new.desktop\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlink_is_refused() {
+        let x = dirs(&temp_dir());
+        let link = x.config_home.join("mimeapps.list");
+        let missing = x.config_home.join("missing.list");
+        std::os::unix::fs::symlink(&missing, &link).unwrap();
+        let mut m = MimeApps::load(x);
+        let err = m.set_defaults(&["text/plain".into()], "x.desktop").unwrap_err();
+        assert_eq!(err.failed, link);
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert!(!missing.exists());
     }
 
     #[cfg(unix)]

@@ -22,10 +22,11 @@ impl DesktopEntryManager {
         // One dir at a time: Iter's order across several paths is not a precedence guarantee.
         for dir in dirs {
             for entry in Iter::new(std::iter::once(dir.clone())).entries(Some(locales)) {
-                let Some(id) = entry.path.file_name().map(|n| n.to_string_lossy().into_owned())
-                else {
+                let Ok(rel) = entry.path.strip_prefix(dir) else {
                     continue;
                 };
+                // Spec: subdirectory separators become '-' in the desktop file ID.
+                let id = rel.to_string_lossy().replace('/', "-");
                 // A Hidden entry still shadows lower-priority ones: that is how users delete apps.
                 if !seen.insert(id.clone()) || entry.desktop_entry("Hidden") == Some("true") {
                     continue;
@@ -87,6 +88,7 @@ fn mimetypes_of(entry: &DesktopEntry) -> Vec<String> {
 mod tests {
     use super::*;
     use std::fs;
+    use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -99,7 +101,8 @@ mod tests {
         dir
     }
 
-    fn write_entry(dir: &PathBuf, file: &str, name: &str, extra: &str) {
+    fn write_entry(dir: &Path, file: &str, name: &str, extra: &str) {
+        fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
         fs::write(
             dir.join(file),
             format!("[Desktop Entry]\nType=Application\nName={name}\nExec=true\n{extra}\n"),
@@ -107,8 +110,8 @@ mod tests {
         .unwrap();
     }
 
-    fn load(dirs: &[&PathBuf]) -> DesktopEntryManager {
-        let dirs: Vec<PathBuf> = dirs.iter().map(|d| (*d).clone()).collect();
+    fn load(dirs: &[&Path]) -> DesktopEntryManager {
+        let dirs: Vec<PathBuf> = dirs.iter().map(|d| d.to_path_buf()).collect();
         DesktopEntryManager::load(&dirs, &[])
     }
 
@@ -153,6 +156,15 @@ mod tests {
         write_entry(&a, "a.desktop", "Viewer", "MimeType=image/png;");
         write_entry(&a, "b.desktop", "Viewer", "MimeType=image/png;");
         assert_eq!(load(&[&a]).apps().len(), 2);
+    }
+
+    #[test]
+    fn nested_dir_id_uses_dash() {
+        let a = temp_dir();
+        write_entry(&a, "wine/foo.desktop", "Foo", "MimeType=text/plain;");
+        let m = load(&[&a]);
+        assert!(m.is_installed("wine-foo.desktop"));
+        assert!(!m.is_installed("foo.desktop"));
     }
 
     #[test]

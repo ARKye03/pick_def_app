@@ -1,11 +1,11 @@
 # Pick Default App
 
-Set the default application for each file type (MIME type) on Linux. Edits `~/.config/mimeapps.list` per the [FreeDesktop MIME Applications spec](https://specifications.freedesktop.org/mime-apps-spec/mime-apps-latest.html).
+Pick an app, check the file types (MIME types) it handles, click Set default. Linux, per the [FreeDesktop MIME Applications spec](https://specifications.freedesktop.org/mime-apps-spec/mime-apps-latest.html). Writes `~/.config/mimeapps.list`, or the desktop-specific user file (e.g. `gnome-mimeapps.list`) that already sets the type.
 
 ## Features
 
-- Search and filter MIME types, grouped by category chips
-- Pick a default from the apps that handle each type
+- Search apps, filter by category chips
+- Check any of an app's file types and set it as default for all at once
 - Writes only the keys you change; the rest of `mimeapps.list` is untouched
 - GNOME or KDE layout, chosen from the running desktop
 
