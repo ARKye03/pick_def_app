@@ -1,12 +1,9 @@
-// shortcut: the data layer's write path is unused until the content pane (Task 5) lands; remove then.
-#![allow(dead_code)]
-
 mod app;
 mod desktop_entries;
 mod mimetype_manager;
 mod model;
 
-use app::PickDefApp;
+use app::{PickDefApp, PickDefContent};
 use desktop_entries::DesktopEntryManager;
 use gpui_kit_assets::Assets;
 use gpui_linux_look_and_feel::{
@@ -42,10 +39,12 @@ fn main() {
                 window.set_window_title(TITLE);
                 let app = cx.new(|cx| PickDefApp::new(desktop, mime, window, cx));
                 let search = app.read(cx).search.clone();
+                let content = cx.new(|cx| PickDefContent::new(app.clone(), cx));
                 let shell = cx.new(|cx| {
                     AppWindow::new(window, cx)
                         .header(move |_, _| HeaderBar::new().title(TITLE).search(search.clone()))
                         .sidebar(AnyView::from(app))
+                        .content(AnyView::from(content))
                 });
                 cx.new(|cx| Root::new(shell, window, cx))
             });
