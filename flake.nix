@@ -1,5 +1,5 @@
 {
-  description = "A devShell example";
+  description = "Pick Default App";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -22,6 +22,15 @@
         pkgs = import nixpkgs {
           inherit system overlays;
         };
+        runtimeLibs = with pkgs; [
+          vulkan-loader
+          wayland
+          libxkbcommon
+          xorg.libX11
+          xorg.libxcb
+          fontconfig
+          freetype
+        ];
         version = builtins.replaceStrings [ "\n" ] [ "" ] (builtins.readFile ./version);
 
         pick_def_app = pkgs.rustPlatform.buildRustPackage {
@@ -31,23 +40,23 @@
 
           cargoLock = {
             lockFile = ./Cargo.lock;
+            # Run `nix build` once and paste the hash it reports for each git dependency.
+            outputHashes = {
+              "gpui-linux-look-and-feel-0.1.0" = pkgs.lib.fakeHash;
+            };
           };
 
           nativeBuildInputs = with pkgs; [
             pkg-config
-            blueprint-compiler
-            wrapGAppsHook4
+            makeWrapper
           ];
 
-          buildInputs = with pkgs; [
-            gtk4
-            libadwaita
-            glib
-            cairo
-            pango
-            gdk-pixbuf
-            graphene
-          ];
+          buildInputs = runtimeLibs;
+
+          postFixup = ''
+            wrapProgram $out/bin/pick_def_app \
+              --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs}
+          '';
         };
       in
       {
@@ -58,11 +67,8 @@
               openssl
               pkg-config
               rust-bin.stable.latest.default
-              blueprint-compiler
-              gtk4
-              libadwaita
-              glib
-            ];
+            ] ++ runtimeLibs;
+            LD_LIBRARY_PATH = lib.makeLibraryPath runtimeLibs;
           };
         packages.default = pick_def_app;
       }
