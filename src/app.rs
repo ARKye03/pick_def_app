@@ -2,7 +2,7 @@ use crate::desktop_entries::DesktopEntryManager;
 use crate::mimetype_manager::MimeApps;
 use crate::model::{Checks, visible_apps};
 use gpui_linux_look_and_feel::{
-    ActionRow, EmptyState, SelectionChanged, SelectionMode, SidebarList, Toast, ToggleChip,
+    ActionRow, EmptyState, SelectionChanged, SelectionMode, SidebarList, Toast,
     gpui::{
         App, AppContext as _, Context, Div, Entity, ImageSource, InteractiveElement as _,
         IntoElement, Modifiers, ParentElement as _, Render, SharedString,
@@ -172,11 +172,12 @@ impl Render for PickDefApp {
         let this = cx.entity();
         let chips = self.desktop.main_types().into_iter().map(|t| {
             let this = this.clone();
-            ToggleChip::new(SharedString::from(format!("chip-{t}")), t.clone())
-                .selected(self.enabled.contains(&t))
-                .on_toggle(move |on, _, cx| {
+            Checkbox::new(SharedString::from(format!("cat-{t}")))
+                .label(t.clone())
+                .checked(self.enabled.contains(&t))
+                .on_change(move |on, _, cx| {
                     this.update(cx, |app, cx| {
-                        if on {
+                        if *on {
                             app.enabled.insert(t.clone());
                         } else {
                             app.enabled.remove(&t);
@@ -195,7 +196,16 @@ impl Render for PickDefApp {
             .child(
                 card("Categories", cx)
                     .w(px(170.))
-                    .child(h_flex().flex_wrap().gap_1().p_3().children(chips)),
+                    .child(
+                        v_flex()
+                            .id("categories")
+                            .flex_1()
+                            .min_h_0()
+                            .gap_2()
+                            .p_3()
+                            .overflow_y_scroll()
+                            .children(chips),
+                    ),
             )
             .child(
                 card("Apps", cx)
