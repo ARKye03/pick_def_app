@@ -4,12 +4,12 @@ use crate::model::{Checks, visible_apps};
 use gpui_linux_look_and_feel::{
     ActionRow, EmptyState, SelectionChanged, SelectionMode, SidebarList, Toast, ToggleChip,
     gpui::{
-        AppContext as _, Context, Entity, ImageSource, InteractiveElement as _, IntoElement,
-        Modifiers, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-        Styled as _, Window, div, prelude::FluentBuilder as _,
+        App, AppContext as _, Context, Div, Entity, ImageSource, InteractiveElement as _,
+        IntoElement, Modifiers, ParentElement as _, Render, SharedString,
+        StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
     },
     gpui_component::{
-        ActiveTheme as _, Disableable as _,
+        ActiveTheme as _, Disableable as _, StyledExt as _,
         button::{Button, ButtonVariants as _},
         checkbox::Checkbox,
         h_flex,
@@ -29,6 +29,26 @@ pub struct PickDefApp {
     pub selected: Option<String>,
     pub checks: Checks,
     pub list: Entity<SidebarList>,
+}
+
+fn card(title: &'static str, cx: &App) -> Div {
+    v_flex()
+        .h_full()
+        .min_h_0()
+        .overflow_hidden()
+        .rounded(cx.theme().radius_lg)
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().tokens.sidebar)
+        .child(
+            div()
+                .px_3()
+                .pt_3()
+                .pb_1()
+                .text_sm()
+                .font_semibold()
+                .child(title),
+        )
 }
 
 impl PickDefApp {
@@ -165,10 +185,23 @@ impl Render for PickDefApp {
                     })
                 })
         });
-        v_flex()
+        // SidebarList renders at gpui-component's fixed 255px; the width here must stay definite or the chips never wrap.
+        h_flex()
             .h_full()
-            .child(h_flex().flex_wrap().gap_1().p_2().children(chips))
-            .child(v_flex().flex_1().min_h_0().child(self.list.clone()))
+            .flex_shrink_0()
+            .p_2()
+            .pr_0()
+            .gap_2()
+            .child(
+                card("Categories", cx)
+                    .w(px(170.))
+                    .child(h_flex().flex_wrap().gap_1().p_3().children(chips)),
+            )
+            .child(
+                card("Apps", cx)
+                    .w(px(255.))
+                    .child(v_flex().flex_1().min_h_0().child(self.list.clone())),
+            )
     }
 }
 
@@ -191,12 +224,15 @@ impl Render for PickDefContent {
             .as_deref()
             .and_then(|id| Some((id, app.desktop.get(id)?)))
         else {
-            return v_flex()
+            return div()
                 .size_full()
-                .justify_center()
+                .p_2()
                 .child(
-                    EmptyState::new("No application selected")
-                        .description("Pick an app on the left to see the file types it can open."),
+                    card("File types", cx).justify_center().child(
+                        EmptyState::new("No application selected").description(
+                            "Pick an app on the left to see the file types it can open.",
+                        ),
+                    ),
                 )
                 .into_any_element();
         };
@@ -209,19 +245,20 @@ impl Render for PickDefContent {
             });
             let (entity, mime) = (self.app.clone(), mime.clone());
             h_flex()
-                .justify_between()
                 .items_center()
                 .gap_4()
                 .child(
-                    Checkbox::new(("mime", ix))
-                        .label(mime.clone())
-                        .checked(app.checks.checked().contains(&mime))
-                        .on_change(move |on, _, cx| {
-                            entity.update(cx, |app, cx| {
-                                app.checks.toggle(&mime, *on);
-                                cx.notify();
-                            })
-                        }),
+                    div().w_1_2().child(
+                        Checkbox::new(("mime", ix))
+                            .label(mime.clone())
+                            .checked(app.checks.checked().contains(&mime))
+                            .on_change(move |on, _, cx| {
+                                entity.update(cx, |app, cx| {
+                                    app.checks.toggle(&mime, *on);
+                                    cx.notify();
+                                })
+                            }),
+                    ),
                 )
                 .child(
                     div()
@@ -258,20 +295,28 @@ impl Render for PickDefContent {
                 })
             });
 
-        v_flex()
+        div()
             .size_full()
-            .p_4()
-            .gap_4()
+            .p_2()
             .child(
-                v_flex()
-                    .id("mime-list")
-                    .flex_1()
-                    .min_h_0()
-                    .gap_2()
-                    .overflow_y_scroll()
-                    .children(rows),
+                card("File types", cx)
+                    .gap_3()
+                    .child(
+                        v_flex()
+                            .id("mime-list")
+                            .flex_1()
+                            .min_h_0()
+                            .gap_2()
+                            .px_3()
+                            .overflow_y_scroll()
+                            .children(rows),
+                    )
+                    .child(
+                        div()
+                            .p_3()
+                            .child(ActionRow::new(primary).secondary(secondary)),
+                    ),
             )
-            .child(ActionRow::new(primary).secondary(secondary))
             .into_any_element()
     }
 }
