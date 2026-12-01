@@ -21,15 +21,6 @@ cargo build --release
 ./target/release/pick_def_app
 ```
 
-## Nix
-
-```bash
-nix develop   # dev shell with the runtime libraries
-nix build     # needs credentials for the private crate
-```
-
-`cargoLock.outputHashes` in `flake.nix` holds `fakeHash` placeholders: run `nix build` once and paste the reported hash.
-
 ## Dependencies
 
 - `gpui-linux-look-and-feel` (GPUI, gpui-component, native theme)
