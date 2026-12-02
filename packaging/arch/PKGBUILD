@@ -1,0 +1,59 @@
+# Maintainer: rafa03-dev@proton.me
+# Builds from the repository this file lives in; CI sets pkgver from the tag.
+
+pkgname=pick_def_app
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Pick which application opens each file type on Linux"
+url="https://github.com/ARKye03/pick_def_app"
+license=('MIT')
+arch=('x86_64')
+makedepends=('cargo' 'git')
+depends=(
+	'gcc-libs'
+	'glibc'
+	'vulkan-icd-loader'
+	'wayland'
+	'libxkbcommon'
+	'libxkbcommon-x11'
+	'libx11'
+	'libxcb'
+	'fontconfig'
+	'freetype2'
+)
+provides=('pick_def_app')
+conflicts=('pick_def_app-git')
+source=()
+# makepkg's C -flto emits GCC bytecode for cc-built shims (wayland-backend) that rust-lld cannot link; Rust keeps thin LTO below
+options=('!lto')
+
+_root="$startdir/../.."
+
+prepare() {
+	export RUSTUP_TOOLCHAIN=stable
+	cd "$_root"
+	cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+	export RUSTUP_TOOLCHAIN=stable
+	export CARGO_TARGET_DIR=target
+	export CARGO_PROFILE_RELEASE_LTO=thin
+	cd "$_root"
+	cargo build --frozen --release
+}
+
+check() {
+	export RUSTUP_TOOLCHAIN=stable
+	export CARGO_TARGET_DIR=target
+	cd "$_root"
+	cargo test --frozen --release
+}
+
+package() {
+	cd "$_root"
+	install -Dm755 "target/release/$pkgname" -t "$pkgdir/usr/bin/"
+	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+	install -Dm644 "$pkgname.png.in" "$pkgdir/usr/share/pixmaps/$pkgname.png"
+	install -Dm644 "$pkgname.desktop.in" "$pkgdir/usr/share/applications/$pkgname.desktop"
+}
