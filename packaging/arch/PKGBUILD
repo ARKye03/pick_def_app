@@ -25,7 +25,7 @@ provides=('pick_def_app')
 conflicts=('pick_def_app-git')
 source=()
 # makepkg's C -flto emits GCC bytecode for cc-built shims (wayland-backend) that rust-lld cannot link; Rust keeps thin LTO below
-options=('!lto')
+options=('!lto' '!debug')
 
 _root="$startdir/../.."
 
