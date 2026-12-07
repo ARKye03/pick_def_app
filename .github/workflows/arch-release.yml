@@ -36,11 +36,11 @@ jobs:
       - name: Install tools
         run: pacman -Syu --noconfirm --needed git github-cli namcap
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             .cargo-home/registry
